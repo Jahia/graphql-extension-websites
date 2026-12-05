@@ -6,6 +6,7 @@ import {
     createSiteAsRoot,
     deleteSiteAndExpectItGone,
     deleteSiteQuietly,
+    expectSiteToBeAbsent,
     expectSiteToExist
 } from '../support/siteLifecycle';
 
@@ -14,6 +15,7 @@ describe('GraphQL Extension Websites', () => {
     // Every site gets its own server name. Jahia requires them to be unique, and reusing one
     // literal across fixtures couples specs that are supposed to be independent.
     const TEST_SITE_SERVER_NAME = 'cypress-test-website.local';
+    const SECOND_SITE_KEY = 'cypress-second-website';
     const TEMPLATE_SET = 'default';
     const OPTIONAL_MODULE = 'siteSettings';
     const SYSTEM_SITE_KEY = 'systemsite';
@@ -61,6 +63,7 @@ describe('GraphQL Extension Websites', () => {
     // collides with the existing key and returns false. One real failure then reads as four.
     afterEach(() => {
         deleteSiteQuietly(TEST_SITE_KEY);
+        deleteSiteQuietly(SECOND_SITE_KEY);
     });
 
     after(() => {
@@ -84,6 +87,32 @@ describe('GraphQL Extension Websites', () => {
             .should('eq', true);
 
         expectSiteToExist(TEST_SITE_KEY, 'must exist after a successful createSiteByKey');
+    });
+
+    it('keeps each server name and alias on a single site', () => {
+        createSiteAsRoot(TEST_SITE_KEY, {serverName: TEST_SITE_SERVER_NAME, templateSet: TEMPLATE_SET});
+
+        [
+            {serverName: TEST_SITE_SERVER_NAME, serverNameAliasesAsString: null},
+            {serverName: 'cypress-second-website.local', serverNameAliasesAsString: `www.example.local,${TEST_SITE_SERVER_NAME}`}
+        ].forEach(names => {
+            cy.apollo({
+                mutation: createSiteByKey,
+                variables: {
+                    siteKey: SECOND_SITE_KEY,
+                    ...names,
+                    title: 'R&D team',
+                    templateSet: TEMPLATE_SET,
+                    locale: 'en'
+                }
+            })
+                .its('data.admin.jahia.websites.createSiteByKey')
+                .should('eq', false);
+            expectSiteToBeAbsent(SECOND_SITE_KEY, 'must not be created with a server name another site uses');
+        });
+
+        createSiteAsRoot(SECOND_SITE_KEY, {serverName: 'cypress-second-website.local', templateSet: TEMPLATE_SET});
+        expectSiteToExist(SECOND_SITE_KEY, 'must be created with a server name of its own');
     });
 
     // Regression: modulesToDeploy was declared String[] in Java, and graphql-java-annotations

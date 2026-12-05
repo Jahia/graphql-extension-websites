@@ -27,6 +27,7 @@ import org.jahia.services.search.spell.CompositeSpellChecker;
 import org.jahia.services.sites.JahiaSite;
 import org.jahia.services.sites.JahiaSitesService;
 import org.jahia.services.sites.SiteCreationInfo;
+import org.jahia.utils.Url;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.FileSystemResource;
@@ -211,7 +212,11 @@ public class WebsitesAdminMutation {
                     siteCreationInfo.setTemplateSet(templateSet);
                     siteCreationInfo.setModulesToDeploy(toModulesArray(modulesToDeploy));
                     siteCreationInfo.setLocale(locale);
-                    ServicesRegistry.getInstance().getJahiaSitesService().addSite(siteCreationInfo, session);
+                    final JahiaSitesService sitesService = ServicesRegistry.getInstance().getJahiaSitesService();
+                    if (!serverNamesAreAvailable(sitesService, siteCreationInfo, session)) {
+                        return Boolean.FALSE;
+                    }
+                    sitesService.addSite(siteCreationInfo, session);
                     result = Boolean.TRUE;
                 } catch (IOException | JahiaException ex) {
                     LOGGER.error(ERR_MSG_IMP_TO_CREATE_SITE, siteKey, ex);
@@ -223,6 +228,33 @@ public class WebsitesAdminMutation {
             LOGGER.error(ERR_MSG_IMP_TO_CREATE_SITE, siteKey, ex);
         }
         return Boolean.FALSE;
+    }
+
+    /**
+     * Applies the server name rules of the site administration screens to a new site: the server
+     * name and every alias must match the configured server name format, and must not already be
+     * the server name or an alias of another site. {@code localhost} may be shared.
+     */
+    private static boolean serverNamesAreAvailable(JahiaSitesService sitesService, SiteCreationInfo info,
+                                                   JCRSessionWrapper session) throws RepositoryException {
+        final List<String> serverNames = new ArrayList<>();
+        serverNames.add(info.getServerName());
+        if (info.getServerNameAliases() != null) {
+            serverNames.addAll(Arrays.asList(info.getServerNameAliases()));
+        }
+        for (final String serverName : serverNames) {
+            if (!sitesService.isServerNameValid(serverName)) {
+                LOGGER.warn("Cannot create website '{}': server name '{}' does not match the configured format",
+                        info.getSiteKey(), serverName);
+                return false;
+            }
+            if (!Url.isLocalhost(serverName) && sitesService.getSiteByServerName(serverName, session) != null) {
+                LOGGER.warn("Cannot create website '{}': server name '{}' is already used by another site",
+                        info.getSiteKey(), serverName);
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

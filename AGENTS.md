@@ -29,7 +29,7 @@ All mutations live under the `websites` namespace container on `GqlJahiaAdminMut
 
 | Mutation | Signature | Notes |
 |----------|-----------|-------|
-| `createSiteByKey` | `(siteKey, serverName, serverNameAliasesAsString, title, templateSet, modulesToDeploy, locale)` → Boolean | Uses `SiteCreationInfo`. `modulesToDeploy` is `[String]` on the wire and **must stay a `List<String>` in Java** — see Gotchas |
+| `createSiteByKey` | `(siteKey, serverName, serverNameAliasesAsString, title, templateSet, modulesToDeploy, locale)` → Boolean | Uses `SiteCreationInfo`. `serverName` and each alias must pass `isServerNameValid` and be unused by another site (`localhost` excepted), else `false`. `modulesToDeploy` is `[String]` on the wire and **must stay a `List<String>` in Java** — see Gotchas |
 | `deleteSiteByKey` | `(siteKey)` → Boolean | `false` = not found **or** not authorized **or** `JahiaException` |
 | `exportWebsite` | `(siteKey, exportPath, onlyStaging)` → Boolean | `@GraphQLAsync`; `exportPath` is relative to `{jahiaVarDiskPath}/exports/`, must stay inside it (`PathSecurity.resolveContained`) **and must not be it** (SEC-363) |
 | `importWebsite` | `(importPath, siteKey)` → Boolean | Path relative to `jahiaImportsDiskPath`; reads `export.properties` |
