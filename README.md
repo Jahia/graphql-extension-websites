@@ -254,6 +254,11 @@ cannot install a module, that requires the module manager. Omit the argument (or
 create the site with just its template set. `serverNameAliasesAsString` is a single
 comma-separated string, not a list, and may also be omitted.
 
+`serverName` is required. The server name and each alias follow the same rules as the site
+administration screens: they must match the server name format configured on the instance, and
+must not already be the server name or an alias of another site (`localhost` may be shared).
+When a rule is not met, the mutation returns `false`, creates nothing, and logs the reason.
+
 > **`modulesToDeploy` requires 2.2.1 or later.**  On **2.2.0 and every earlier release** the
 > argument was declared as a Java array, which the GraphQL layer cannot populate from a list
 > argument, so supplying it — even as `[]` — fails with

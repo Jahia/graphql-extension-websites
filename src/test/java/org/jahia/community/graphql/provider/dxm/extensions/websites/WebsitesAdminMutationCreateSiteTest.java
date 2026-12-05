@@ -5,6 +5,7 @@ import org.jahia.registries.ServicesRegistry;
 import org.jahia.services.content.JCRCallback;
 import org.jahia.services.content.JCRSessionWrapper;
 import org.jahia.services.content.JCRTemplate;
+import org.jahia.services.content.decorator.JCRSiteNode;
 import org.jahia.services.sites.JahiaSitesService;
 import org.jahia.services.sites.SiteCreationInfo;
 import org.junit.Test;
@@ -18,6 +19,7 @@ import java.util.Collections;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -58,6 +60,109 @@ public class WebsitesAdminMutationCreateSiteTest {
     /** A {@link JahiaException} is awkward to construct; this keeps the tests readable. */
     private static JahiaException jahiaException() {
         return new JahiaException("boom", "boom", JahiaException.DATA_ERROR, JahiaException.ERROR_SEVERITY);
+    }
+
+    /** A sites service that accepts every server name format and knows no site by server name. */
+    private static JahiaSitesService sitesServiceWithFreeServerNames() {
+        JahiaSitesService sitesService = mock(JahiaSitesService.class);
+        when(sitesService.isServerNameValid(anyString())).thenReturn(true);
+        return sitesService;
+    }
+
+    /** Runs the captured callback against {@code sitesService} with a fresh system session. */
+    private static Boolean runCallback(JCRCallback<Boolean> callback, JahiaSitesService sitesService,
+                                       JCRSessionWrapper systemSession) throws Exception {
+        ServicesRegistry registry = mock(ServicesRegistry.class);
+        when(registry.getJahiaSitesService()).thenReturn(sitesService);
+        try (MockedStatic<ServicesRegistry> registryStatic = mockStatic(ServicesRegistry.class)) {
+            registryStatic.when(ServicesRegistry::getInstance).thenReturn(registry);
+            return callback.doInJCR(systemSession);
+        }
+    }
+
+    @Test
+    public void createSiteByKey_returnsFalse_whenTheServerNameIsAlreadyInUse() throws Exception {
+        // Arrange
+        JCRCallback<Boolean> callback = captureCallback(SITE_KEY, "www.r-and-d.example.com", null,
+                "R&D team", "default", Collections.emptyList(), "en");
+        JahiaSitesService sitesService = sitesServiceWithFreeServerNames();
+        JCRSessionWrapper systemSession = mock(JCRSessionWrapper.class);
+        JCRSiteNode otherSite = mock(JCRSiteNode.class);
+        when(sitesService.getSiteByServerName("www.r-and-d.example.com", systemSession)).thenReturn(otherSite);
+
+        // Act
+        Boolean result = runCallback(callback, sitesService, systemSession);
+
+        // Assert
+        assertThat(result).isFalse();
+        verify(sitesService, never()).addSite(any(SiteCreationInfo.class), any(JCRSessionWrapper.class));
+    }
+
+    @Test
+    public void createSiteByKey_returnsFalse_whenAnAliasIsAlreadyInUse() throws Exception {
+        // Arrange
+        JCRCallback<Boolean> callback = captureCallback(SITE_KEY, "staging.example.com", "qa.example.com,www.example.com",
+                "Staging", "default", Collections.emptyList(), "en");
+        JahiaSitesService sitesService = sitesServiceWithFreeServerNames();
+        JCRSessionWrapper systemSession = mock(JCRSessionWrapper.class);
+        JCRSiteNode otherSite = mock(JCRSiteNode.class);
+        when(sitesService.getSiteByServerName("www.example.com", systemSession)).thenReturn(otherSite);
+
+        // Act
+        Boolean result = runCallback(callback, sitesService, systemSession);
+
+        // Assert
+        assertThat(result).isFalse();
+        verify(sitesService, never()).addSite(any(SiteCreationInfo.class), any(JCRSessionWrapper.class));
+    }
+
+    @Test
+    public void createSiteByKey_returnsFalse_whenTheServerNameDoesNotMatchTheConfiguredFormat() throws Exception {
+        // Arrange
+        JCRCallback<Boolean> callback = captureCallback(SITE_KEY, "Q&A staging", null,
+                "Q&A", "default", Collections.emptyList(), "en");
+        JahiaSitesService sitesService = mock(JahiaSitesService.class);
+        when(sitesService.isServerNameValid("Q&A staging")).thenReturn(false);
+
+        // Act
+        Boolean result = runCallback(callback, sitesService, mock(JCRSessionWrapper.class));
+
+        // Assert
+        assertThat(result).isFalse();
+        verify(sitesService, never()).addSite(any(SiteCreationInfo.class), any(JCRSessionWrapper.class));
+    }
+
+    @Test
+    public void createSiteByKey_returnsFalse_whenNoServerNameIsGiven() throws Exception {
+        // Arrange
+        JCRCallback<Boolean> callback = captureCallback(SITE_KEY, null, null,
+                "Title", "default", Collections.emptyList(), "en");
+        JahiaSitesService sitesService = mock(JahiaSitesService.class);
+
+        // Act
+        Boolean result = runCallback(callback, sitesService, mock(JCRSessionWrapper.class));
+
+        // Assert
+        assertThat(result).isFalse();
+        verify(sitesService, never()).addSite(any(SiteCreationInfo.class), any(JCRSessionWrapper.class));
+    }
+
+    @Test
+    public void createSiteByKey_acceptsLocalhostSharedWithOtherSites() throws Exception {
+        // Arrange
+        JCRCallback<Boolean> callback = captureCallback(SITE_KEY, "localhost", null,
+                "Title", "default", Collections.emptyList(), "en");
+        JahiaSitesService sitesService = sitesServiceWithFreeServerNames();
+        JCRSessionWrapper systemSession = mock(JCRSessionWrapper.class);
+        JCRSiteNode otherSite = mock(JCRSiteNode.class);
+        when(sitesService.getSiteByServerName("localhost", systemSession)).thenReturn(otherSite);
+
+        // Act
+        Boolean result = runCallback(callback, sitesService, systemSession);
+
+        // Assert
+        assertThat(result).isTrue();
+        verify(sitesService).addSite(any(SiteCreationInfo.class), any(JCRSessionWrapper.class));
     }
 
     @Test
@@ -120,7 +225,7 @@ public class WebsitesAdminMutationCreateSiteTest {
         // Arrange
         JCRCallback<Boolean> callback = captureCallback(SITE_KEY, "localhost", "alias1,alias2",
                 "My Title", "my-template-set", Arrays.asList("module-a", "module-b"), "fr");
-        JahiaSitesService sitesService = mock(JahiaSitesService.class);
+        JahiaSitesService sitesService = sitesServiceWithFreeServerNames();
         ServicesRegistry registry = mock(ServicesRegistry.class);
         when(registry.getJahiaSitesService()).thenReturn(sitesService);
         JCRSessionWrapper systemSession = mock(JCRSessionWrapper.class);
@@ -156,7 +261,7 @@ public class WebsitesAdminMutationCreateSiteTest {
         // Arrange
         JCRCallback<Boolean> callback = captureCallback(SITE_KEY, "localhost", null,
                 "Title", "default", null, "en");
-        JahiaSitesService sitesService = mock(JahiaSitesService.class);
+        JahiaSitesService sitesService = sitesServiceWithFreeServerNames();
         ServicesRegistry registry = mock(ServicesRegistry.class);
         when(registry.getJahiaSitesService()).thenReturn(sitesService);
         ArgumentCaptor<SiteCreationInfo> info = ArgumentCaptor.forClass(SiteCreationInfo.class);
@@ -183,7 +288,7 @@ public class WebsitesAdminMutationCreateSiteTest {
         // Arrange
         JCRCallback<Boolean> callback = captureCallback(SITE_KEY, "localhost", null,
                 "Title", "default", Collections.emptyList(), "en");
-        JahiaSitesService sitesService = mock(JahiaSitesService.class);
+        JahiaSitesService sitesService = sitesServiceWithFreeServerNames();
         doThrow(new IOException("disk full"))
                 .when(sitesService).addSite(any(SiteCreationInfo.class), any(JCRSessionWrapper.class));
         ServicesRegistry registry = mock(ServicesRegistry.class);
@@ -210,7 +315,7 @@ public class WebsitesAdminMutationCreateSiteTest {
         // Arrange
         JCRCallback<Boolean> callback = captureCallback(SITE_KEY, "localhost", null,
                 "Title", "not-installed-template-set", Collections.emptyList(), "en");
-        JahiaSitesService sitesService = mock(JahiaSitesService.class);
+        JahiaSitesService sitesService = sitesServiceWithFreeServerNames();
         doThrow(jahiaException())
                 .when(sitesService).addSite(any(SiteCreationInfo.class), any(JCRSessionWrapper.class));
         ServicesRegistry registry = mock(ServicesRegistry.class);
@@ -238,7 +343,7 @@ public class WebsitesAdminMutationCreateSiteTest {
         JCRTemplate jcrTemplate = mock(JCRTemplate.class);
         when(jcrTemplate.doExecuteWithSystemSession(any(JCRCallback.class)))
                 .thenThrow(new RepositoryException("no session"));
-        JahiaSitesService sitesService = mock(JahiaSitesService.class);
+        JahiaSitesService sitesService = sitesServiceWithFreeServerNames();
         ServicesRegistry registry = mock(ServicesRegistry.class);
         when(registry.getJahiaSitesService()).thenReturn(sitesService);
 
